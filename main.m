@@ -274,12 +274,10 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
 
     NSTextField *title = [NSTextField labelWithString:@"Clipboard History  (⌘⇧V)"];
     title.font = [NSFont boldSystemFontOfSize:13];
-    title.frame = NSMakeRect(16, 392, 400, 20);
-    title.autoresizingMask = NSViewWidthSizable;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:title];
 
-    _table = [[KeyTable alloc] initWithFrame:NSMakeRect(0, 28, 560, 356)];
-    _table.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _table = [[KeyTable alloc] init];
     _table.headerView = nil;
     _table.rowHeight = 56;
     _table.intercellSpacing = NSMakeSize(0, 0);
@@ -297,14 +295,36 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     col.resizingMask = NSTableColumnAutoresizingMask;
     col.width = 524;
     [_table addTableColumn:col];
-    [content addSubview:_table];
+
+    NSScrollView *scroll = [[NSScrollView alloc] init];
+    scroll.documentView = _table;
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = NO;
+    scroll.scrollerStyle = NSScrollerStyleLegacy;
+    scroll.autohidesScrollers = NO;
+    scroll.borderType = NSNoBorder;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:scroll];
 
     NSTextField *hint = [NSTextField labelWithString:@"↑↓ select · ⏎ paste · ★ keep forever · esc close"];
     hint.font = [NSFont systemFontOfSize:11];
     hint.textColor = [NSColor secondaryLabelColor];
-    hint.frame = NSMakeRect(16, 6, 528, 16);
-    hint.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:hint];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [title.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
+        [title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16],
+        [title.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
+        [scroll.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:hint.topAnchor constant:-4],
+        [hint.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16],
+        [hint.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
+        [hint.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-6],
+        [hint.heightAnchor constraintEqualToConstant:16],
+    ]];
 }
 
 - (void)setupHotkey {
