@@ -70,6 +70,7 @@ static void RunSelfTest(void) {
 
     NSArray *legacy = Normalize(@[@"x", @{@"text": @"y", @"starred": @YES}]);
     check(legacy.count == 2 && !ItemStarred(legacy[0]) && ItemStarred(legacy[1]), @"legacy migration");
+
     printf("selftest ok\n");
 }
 
@@ -110,6 +111,8 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
 @property (nonatomic, strong) NSURL *file;
 @property (nonatomic, strong) NSRunningApplication *prevApp;
 @property (nonatomic, strong) NSStatusItem *statusItem;
+@property (nonatomic, strong) NSTextField *subtitle;
+@property (nonatomic, strong) NSTextField *emptyLabel;
 @end
 
 @implementation Controller
@@ -157,12 +160,22 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     if (s) [self addToHistory:s];
 }
 
+- (void)refreshUI {
+    [_table reloadData];
+    NSInteger starred = 0;
+    for (NSDictionary *d in _items) if (ItemStarred(d)) starred++;
+    _subtitle.stringValue = [NSString stringWithFormat:@"%lu items · %lu starred",
+                             (unsigned long)_items.count, (unsigned long)starred];
+    _emptyLabel.hidden = _items.count > 0;
+    _emptyLabel.stringValue = @"Nothing copied yet.\nCopy text anywhere — it lands here.";
+}
+
 - (void)addToHistory:(NSString *)raw {
     NSArray *next = Merged(_items, raw);
     if ([next isEqualToArray:_items]) return;
     _items = [next mutableCopy];
     [self save];
-    [_table reloadData];
+    [self refreshUI];
 }
 
 - (void)load {
@@ -190,6 +203,7 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
         [_panel setFrameOrigin:NSMakePoint(screen.frame.origin.x + (screen.frame.size.width - size.width) / 2,
                                            screen.frame.origin.y + (screen.frame.size.height - size.height) / 2)];
     }
+    [self refreshUI];
     [NSApp activateIgnoringOtherApps:YES];
     [_panel makeKeyAndOrderFront:nil];
     if (_items.count) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
@@ -223,8 +237,7 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
 
 - (void)tableDoubleClicked:(id)sender {
     (void)sender;
-    NSInteger row = _table.selectedRow;
-    if (row >= 0 && row < (NSInteger)_items.count) [self pick:ItemText(_items[row])];
+    [self pickSelected];
 }
 
 - (void)pickSelected {
@@ -239,11 +252,11 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     _items[row] = MakeItem(ItemText(d), !ItemStarred(d));
     _items = [Trimmed(_items) mutableCopy];
     [self save];
-    [_table reloadData];
+    [self refreshUI];
     if (_items.count) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:MIN(row, _items.count - 1)] byExtendingSelection:NO];
 }
 
-- (void)clearHistory:(id)sender { (void)sender; [_items removeAllObjects]; [self save]; [_table reloadData]; }
+- (void)clearHistory:(id)sender { (void)sender; [_items removeAllObjects]; [self save]; [self refreshUI]; }
 - (void)quitApp:(id)sender { (void)sender; [NSApp terminate:nil]; }
 
 - (void)setupStatusItem {
@@ -262,20 +275,37 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
 }
 
 - (void)setupPanel {
-    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 560, 420)
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 600, 440)
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     _panel.title = @"Clipboard History";
     _panel.floatingPanel = YES;
     _panel.level = NSFloatingWindowLevel;
     _panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary;
     _panel.releasedWhenClosed = NO;
+    _panel.movableByWindowBackground = YES;
 
-    NSView *content = _panel.contentView;
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] init];
+    bg.material = NSVisualEffectMaterialPopover;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.state = NSVisualEffectStateActive;
+    bg.wantsLayer = YES;
+    bg.layer.cornerRadius = 14;
+    bg.layer.masksToBounds = YES;
+    bg.layer.borderWidth = 1;
+    bg.layer.borderColor = [NSColor colorWithSRGBRed:0.45 green:0.30 blue:0.85 alpha:1].CGColor; // purple accent, light enough for dark mode
+    _panel.contentView = bg;
+    NSView *content = bg;
 
-    NSTextField *title = [NSTextField labelWithString:@"Clipboard History  (⌘⇧V)"];
-    title.font = [NSFont boldSystemFontOfSize:13];
+    NSTextField *title = [NSTextField labelWithString:@"Clipboard History"];
+    title.font = [NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:title];
+
+    _subtitle = [NSTextField labelWithString:@""];
+    _subtitle.font = [NSFont systemFontOfSize:11];
+    _subtitle.textColor = [NSColor secondaryLabelColor];
+    _subtitle.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:_subtitle];
 
     _table = [[KeyTable alloc] init];
     _table.headerView = nil;
@@ -293,7 +323,7 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     [_table addTableColumn:starCol];
     NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:@"cell"];
     col.resizingMask = NSTableColumnAutoresizingMask;
-    col.width = 524;
+    col.width = 564;
     [_table addTableColumn:col];
 
     NSScrollView *scroll = [[NSScrollView alloc] init];
@@ -306,6 +336,15 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:scroll];
 
+    _emptyLabel = [NSTextField labelWithString:@""];
+    _emptyLabel.font = [NSFont systemFontOfSize:13];
+    _emptyLabel.textColor = [NSColor secondaryLabelColor];
+    _emptyLabel.alignment = NSTextAlignmentCenter;
+    _emptyLabel.maximumNumberOfLines = 0;
+    _emptyLabel.hidden = YES;
+    _emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:_emptyLabel];
+
     NSTextField *hint = [NSTextField labelWithString:@"↑↓ select · ⏎ paste · ★ keep forever · esc close"];
     hint.font = [NSFont systemFontOfSize:11];
     hint.textColor = [NSColor secondaryLabelColor];
@@ -313,18 +352,25 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
     [content addSubview:hint];
 
     [NSLayoutConstraint activateConstraints:@[
-        [title.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
-        [title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16],
-        [title.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
-        [scroll.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
+        [title.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
+        [title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [title.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [_subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:2],
+        [_subtitle.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [_subtitle.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [scroll.topAnchor constraintEqualToAnchor:_subtitle.bottomAnchor constant:10],
         [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:hint.topAnchor constant:-4],
-        [hint.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16],
-        [hint.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
-        [hint.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-6],
+        [scroll.bottomAnchor constraintEqualToAnchor:hint.topAnchor constant:-6],
+        [_emptyLabel.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [_emptyLabel.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
+        [_emptyLabel.widthAnchor constraintEqualToConstant:420],
+        [hint.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [hint.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [hint.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8],
         [hint.heightAnchor constraintEqualToConstant:16],
     ]];
+    [self refreshUI];
 }
 
 - (void)setupHotkey {
@@ -349,22 +395,34 @@ static OSStatus HotkeyPressed(EventHandlerCallRef next, EventRef event, void *re
             btn = [NSButton buttonWithTitle:@"" target:self action:@selector(starToggled:)];
             btn.identifier = @"star";
             btn.bordered = NO;
-            btn.font = [NSFont systemFontOfSize:16];
+            btn.font = [NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
         }
         btn.tag = row;
         btn.title = ItemStarred(d) ? @"★" : @"☆";
+        btn.contentTintColor = ItemStarred(d) ? [NSColor systemYellowColor] : [NSColor secondaryLabelColor];
         btn.toolTip = ItemStarred(d) ? @"Starred — kept forever. Click to unstar." : @"Star — keep forever.";
+        btn.accessibilityLabel = ItemStarred(d) ? @"Unstar item" : @"Star item, keep forever";
         return btn;
     }
-    NSTextField *cell = [tv makeViewWithIdentifier:@"cell" owner:self];
+    NSView *cell = [tv makeViewWithIdentifier:@"cell" owner:self];
     if (!cell) {
-        cell = [NSTextField labelWithString:@""];
+        cell = [[NSView alloc] init];
         cell.identifier = @"cell";
-        cell.lineBreakMode = NSLineBreakByTruncatingTail;
-        cell.maximumNumberOfLines = 3;
-        cell.usesSingleLineMode = NO;
+        NSTextField *label = [NSTextField labelWithString:@""];
+        label.lineBreakMode = NSLineBreakByTruncatingTail;
+        label.maximumNumberOfLines = 3;
+        label.usesSingleLineMode = NO;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:10],
+            [label.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-10],
+            [label.topAnchor constraintEqualToAnchor:cell.topAnchor constant:6],
+            [label.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor constant:-6],
+        ]];
     }
-    cell.stringValue = ItemText(d);
+    NSTextField *label = cell.subviews.firstObject;
+    label.stringValue = ItemText(d);
     return cell;
 }
 

@@ -15,6 +15,7 @@ open MacClipboard.app
 - Copy any text anywhere — it is added to history automatically (polls the pasteboard every 0.5s).
 - Press **⌘⇧V** (Cmd+Shift+V, the macOS equivalent of Win+V) to open history.
 - ↑↓ select, **⏎** or double-click to copy-and-paste into the previous app, **esc** to close.
+- Drag the panel background to move it. No dead zone — the whole card is draggable.
 - Click the **☆** beside an item to star it (**★**): starred items are kept forever.
   Click again to unstar.
 - 📋 menu-bar icon: open, clear history, quit.
